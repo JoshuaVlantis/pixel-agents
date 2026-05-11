@@ -1,8 +1,11 @@
 /** Default port for the standalone Pixel Agents host (HTTP + WebSocket + hook ingress). */
 export const DEFAULT_PORT = 7777;
 
-/** WebSocket upgrade path for the webview client. */
+/** WebSocket upgrade path for the webview client (ServerMessage / ClientMessage protocol). */
 export const WS_PATH = '/ws';
+
+/** WebSocket upgrade prefix for per-session PTY I/O. Full path: `/pty/<sessionId>`. */
+export const PTY_WS_PREFIX = '/pty/';
 
 /** Hook ingress prefix expected by the bundled claude-hook.js script. */
 export const HOOK_PATH_PREFIX = '/api/hooks';

@@ -17,6 +17,8 @@
  * relies on the hooks-first path.
  */
 
+import * as crypto from 'crypto';
+
 import type {
   AgentEvent,
   HookProvider,
@@ -25,6 +27,7 @@ import type { ClientMessage, ServerMessage } from '../../core/src/messages.js';
 
 import { readConfig, readLayout, updateConfig, writeLayout } from './persistence.js';
 import { STANDALONE_VERSION } from './constants.js';
+import { defaultCwd, type PtyManager } from './ptyManager.js';
 
 interface RegisteredAgent {
   id: number;
@@ -44,6 +47,8 @@ interface PendingSession {
   sessionId: string;
   transcriptPath?: string;
   cwd?: string;
+  /** True when we spawned the PTY ourselves (+Agent click). False for external sessions. */
+  internal?: boolean;
 }
 
 type Broadcast = (msg: ServerMessage) => void;
@@ -58,7 +63,10 @@ export class Bridge {
   private nextToolId = 1;
   private broadcast: Broadcast = NOOP_BROADCAST;
 
-  constructor(private readonly provider: HookProvider) {}
+  constructor(
+    private readonly provider: HookProvider,
+    private readonly pty: PtyManager,
+  ) {}
 
   setBroadcast(broadcast: Broadcast): void {
     this.broadcast = broadcast;
@@ -161,11 +169,15 @@ export class Bridge {
       case 'closeAgent': {
         const agent = this.agents.get(msg.id);
         if (!agent) return;
+        this.pty.kill(agent.sessionId);
         this.removeAgent(agent);
         this.broadcast({ type: 'agentClosed', id: msg.id });
         return;
       }
-      case 'openClaude':
+      case 'openClaude': {
+        this.spawnLocalClaude(msg.folderPath, msg.bypassPermissions ?? false);
+        return;
+      }
       case 'focusAgent':
       case 'exportLayout':
       case 'importLayout':
@@ -176,6 +188,20 @@ export class Bridge {
         // Not implemented in the MVP standalone host; intentionally silent.
         return;
     }
+  }
+
+  /**
+   * Eager-spawn path used when the webview clicks `+ Agent`.
+   * Mirrors the VS Code extension's internal-session flow: we know the
+   * session-id up front (we generated it), so the character appears
+   * immediately. Hook events stream in over /api/hooks/claude as soon as the
+   * spawned claude process emits SessionStart.
+   */
+  private spawnLocalClaude(folderPath: string | undefined, bypassPermissions: boolean): void {
+    const sessionId = crypto.randomUUID();
+    const cwd = folderPath && folderPath.length > 0 ? folderPath : defaultCwd();
+    this.pty.spawn(sessionId, { cwd, bypassPermissions });
+    this.createAgent({ sessionId, cwd, transcriptPath: undefined, internal: true });
   }
 
   private dispatch(sessionId: string, event: AgentEvent): void {
@@ -289,12 +315,13 @@ export class Bridge {
   private createAgent(pending: PendingSession): number {
     const id = this.nextId++;
     const folderName = pending.cwd ? pending.cwd.split('/').pop() : undefined;
+    const isExternal = !pending.internal;
     const agent: RegisteredAgent = {
       id,
       sessionId: pending.sessionId,
       transcriptPath: pending.transcriptPath,
       cwd: pending.cwd,
-      isExternal: true, // Standalone has no concept of "internal" yet.
+      isExternal,
     };
     this.agents.set(id, agent);
     this.sessionToAgentId.set(pending.sessionId, id);
@@ -302,7 +329,8 @@ export class Bridge {
       type: 'agentCreated',
       id,
       folderName,
-      isExternal: true,
+      isExternal,
+      sessionId: pending.internal ? pending.sessionId : undefined,
     });
     this.broadcast({ type: 'agentStatus', id, status: 'active' });
     return id;

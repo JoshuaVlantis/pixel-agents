@@ -21,6 +21,7 @@ import {
 import { Bridge } from './bridge.js';
 import { DEFAULT_HOST, DEFAULT_PORT } from './constants.js';
 import { startHost } from './host.js';
+import { PtyManager } from './ptyManager.js';
 
 interface CliArgs {
   port: number;
@@ -90,12 +91,14 @@ async function main(): Promise<void> {
     installHooks();
   }
 
-  const bridge = new Bridge(claudeProvider);
+  const pty = new PtyManager();
+  const bridge = new Bridge(claudeProvider, pty);
 
   const handle = await startHost({
     bridge,
     host: args.host,
     port: args.port,
+    pty,
     webviewDir,
   });
 

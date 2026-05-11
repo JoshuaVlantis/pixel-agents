@@ -18,7 +18,16 @@ export type ServerMessage =
       subagentToolNames: string[];
     }
   // Agent lifecycle
-  | { type: 'agentCreated'; id: number; folderName?: string; isExternal?: boolean }
+  | {
+      type: 'agentCreated';
+      id: number;
+      folderName?: string;
+      isExternal?: boolean;
+      /** Optional Claude session-id. Sent by the standalone host for "internal"
+       *  spawns (+Agent click) so the browser can open a /pty/<sessionId>
+       *  WebSocket to the spawned child. The VS Code extension does not set this. */
+      sessionId?: string;
+    }
   | { type: 'agentClosed'; id: number }
   | { type: 'agentSelected'; id: number }
   | {

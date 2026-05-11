@@ -154,3 +154,18 @@ export const TEAM_ROLE_COLOR = '#66aaff';
 export const WS_TRANSPORT_PATH = '/ws';
 /** Reconnect delay (ms) after the WebSocket closes. */
 export const WS_RECONNECT_DELAY_MS = 1_000;
+/** Prefix for per-session PTY WebSockets. Mirrors standalone/src/constants.PTY_WS_PREFIX. */
+export const PTY_WS_PATH_PREFIX = '/pty/';
+
+// ── Standalone terminal panel ──────────────────────────────────────────────
+/** Terminal panel height in CSS pixels. */
+export const TERMINAL_PANEL_HEIGHT_PX = 280;
+/** xterm initial cols/rows when the container hasn't been measured yet. */
+export const TERMINAL_INITIAL_COLS = 120;
+export const TERMINAL_INITIAL_ROWS = 24;
+/** Monospace stack used inside the standalone PTY terminal. */
+export const TERMINAL_FONT_FAMILY =
+  'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+export const TERMINAL_BG_COLOR = '#0a0a14';
+export const TERMINAL_FG_COLOR = '#dadae0';
+export const TERMINAL_BORDER_COLOR = '#444';

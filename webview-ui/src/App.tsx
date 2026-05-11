@@ -7,6 +7,7 @@ import { DebugView } from './components/DebugView.js';
 import { EditActionBar } from './components/EditActionBar.js';
 import { MigrationNotice } from './components/MigrationNotice.js';
 import { SettingsModal } from './components/SettingsModal.js';
+import { TerminalPanel } from './components/TerminalPanel.js';
 import { Tooltip } from './components/Tooltip.js';
 import { Modal } from './components/ui/Modal.js';
 import { VersionIndicator } from './components/VersionIndicator.js';
@@ -14,6 +15,7 @@ import { ZoomControls } from './components/ZoomControls.js';
 import { useEditorActions } from './hooks/useEditorActions.js';
 import { useEditorKeyboard } from './hooks/useEditorKeyboard.js';
 import { useExtensionMessages } from './hooks/useExtensionMessages.js';
+import { useStandaloneTerminal } from './hooks/useStandaloneTerminal.js';
 import { OfficeCanvas } from './office/components/OfficeCanvas.js';
 import { ToolOverlay } from './office/components/ToolOverlay.js';
 import { EditorState } from './office/editor/editorState.js';
@@ -43,6 +45,8 @@ function App() {
       void import('./browserMock.js').then(({ dispatchMockMessages }) => dispatchMockMessages());
     }
   }, []);
+
+  const standaloneTerminal = useStandaloneTerminal();
 
   const editor = useEditorActions(getOfficeState, editorState);
 
@@ -170,6 +174,9 @@ function App() {
 
   return (
     <div ref={containerRef} className="w-full h-full relative overflow-hidden">
+      {isBrowserRuntime && standaloneTerminal && (
+        <TerminalPanel sessionId={standaloneTerminal.sessionId} />
+      )}
       <OfficeCanvas
         officeState={officeState}
         onClick={handleClick}

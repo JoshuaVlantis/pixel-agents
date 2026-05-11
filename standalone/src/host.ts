@@ -18,14 +18,14 @@ import * as os from 'os';
 import * as path from 'path';
 
 import express, { type Request, type Response } from 'express';
-import type { ServerOptions } from 'ws';
 import { WebSocketServer, type WebSocket } from 'ws';
 
 import type { ClientMessage, ServerMessage } from '../../core/src/messages.js';
 import { HOOK_API_PREFIX, SERVER_JSON_DIR, SERVER_JSON_NAME } from '../../core/src/constants.js';
 
 import { Bridge } from './bridge.js';
-import { MAX_HOOK_BODY_SIZE, WS_PATH } from './constants.js';
+import { MAX_HOOK_BODY_SIZE, PTY_WS_PREFIX, WS_PATH } from './constants.js';
+import { PtyManager } from './ptyManager.js';
 
 const SERVER_JSON_PATH = path.join(os.homedir(), SERVER_JSON_DIR, SERVER_JSON_NAME);
 
@@ -35,6 +35,7 @@ export interface HostOptions {
   /** Absolute path to the built webview directory (contains index.html + /assets). */
   webviewDir: string;
   bridge: Bridge;
+  pty: PtyManager;
 }
 
 export interface HostHandle {
@@ -88,8 +89,31 @@ export async function startHost(opts: HostOptions): Promise<HostHandle> {
   const server = app.listen(opts.port, opts.host);
   await once(server, 'listening');
 
-  const wsOptions: ServerOptions = { server, path: WS_PATH };
-  const wss = new WebSocketServer(wsOptions);
+  // Use noServer mode so we can route HTTP upgrades by path ourselves:
+  //   /ws            → main ServerMessage / ClientMessage stream
+  //   /pty/<sid>     → per-session PTY terminal I/O
+  const wss = new WebSocketServer({ noServer: true });
+  const ptyWss = new WebSocketServer({ noServer: true });
+
+  server.on('upgrade', (req, socket, head) => {
+    const reqUrl = req.url ?? '';
+    if (reqUrl === WS_PATH) {
+      wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws));
+    } else if (reqUrl.startsWith(PTY_WS_PREFIX)) {
+      const sessionId = reqUrl.slice(PTY_WS_PREFIX.length);
+      if (!/^[a-zA-Z0-9-]+$/.test(sessionId) || !opts.pty.has(sessionId)) {
+        socket.write('HTTP/1.1 404 Not Found\r\n\r\n');
+        socket.destroy();
+        return;
+      }
+      ptyWss.handleUpgrade(req, socket, head, (ws) => {
+        wirePtyClient(ws, opts.pty, sessionId);
+      });
+    } else {
+      socket.write('HTTP/1.1 404 Not Found\r\n\r\n');
+      socket.destroy();
+    }
+  });
 
   const clients = new Set<WebSocket>();
 
@@ -131,12 +155,49 @@ export async function startHost(opts: HostOptions): Promise<HostHandle> {
   const close = async (): Promise<void> => {
     for (const c of clients) c.close();
     wss.close();
+    ptyWss.close();
+    opts.pty.killAll();
     await new Promise<void>((resolve) => server.close(() => resolve()));
     removeServerJson();
   };
 
   return { port: opts.port, token, url, close };
 }
+
+/**
+ * Bind one xterm browser WebSocket to a PTY session: forwards JSON-framed input
+ * + resize from the browser, streams every PTY chunk back, and tears everything
+ * down when either side disconnects.
+ */
+function wirePtyClient(ws: WebSocket, pty: PtyManager, sessionId: string): void {
+  const offData = pty.onData(sessionId, (chunk) => {
+    if (ws.readyState === ws.OPEN) ws.send(JSON.stringify({ type: 'output', data: chunk }));
+  });
+  const offExit = pty.onExit(sessionId, (code, signal) => {
+    if (ws.readyState === ws.OPEN) ws.send(JSON.stringify({ type: 'exit', code, signal }));
+    ws.close();
+  });
+
+  ws.on('message', (raw) => {
+    try {
+      const msg = JSON.parse(raw.toString()) as PtyClientMessage;
+      if (msg.type === 'input') pty.write(sessionId, msg.data);
+      else if (msg.type === 'resize') pty.resize(sessionId, msg.cols, msg.rows);
+    } catch (e) {
+      console.warn('[Pixel Agents] dropping malformed PTY client message:', e);
+    }
+  });
+
+  ws.on('close', () => {
+    offData();
+    offExit();
+  });
+}
+
+/** PTY browser → server protocol. Server → browser uses `{type:'output'|'exit', ...}`. */
+type PtyClientMessage =
+  | { type: 'input'; data: string }
+  | { type: 'resize'; cols: number; rows: number };
 
 function writeServerJson(port: number, token: string): void {
   const dir = path.dirname(SERVER_JSON_PATH);
