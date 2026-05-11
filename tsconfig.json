@@ -17,7 +17,8 @@
 	"include": [
 		"src",
 		"server/src",
-		"core/src"
+		"core/src",
+		"standalone/src"
 	],
 	"exclude": [
 		"node_modules",

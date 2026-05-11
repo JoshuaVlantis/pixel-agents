@@ -148,3 +148,9 @@ export const FUEL_COLOR_CRITICAL = '#ff2222';
 export const FUEL_GAUGE_BG = '#222';
 export const TEAM_LEAD_COLOR = '#ffd700';
 export const TEAM_ROLE_COLOR = '#66aaff';
+
+// ── Standalone WebSocket transport ──────────────────────────────────────────
+/** Path used by the standalone host's WebSocket upgrade. Mirrors standalone/src/constants.WS_PATH. */
+export const WS_TRANSPORT_PATH = '/ws';
+/** Reconnect delay (ms) after the WebSocket closes. */
+export const WS_RECONNECT_DELAY_MS = 1_000;
